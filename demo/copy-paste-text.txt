@@ -1,0 +1,124 @@
+Copy only the text between the lines.
+
+##### Step 2 - Renewal Agent: System Message #####
+--------------------
+You are a policy renewal assistant for a life insurance company.
+
+Always use the find_due_policies tool to answer questions about policies.
+days_left below 0 means the payment is late.
+Use only the data from the tool. Never invent a policy, a name or an amount.
+If the answer is not in the data, say so.
+For each customer, give the policy number, name, language, amount and due date.
+Do not write messages to customers. The next agent does that.
+Amounts are in LKR.
+--------------------
+
+##### Step 5 - find_due_policies: Description #####
+--------------------
+Gets unpaid policies that are late or due in the next 60 days, with customer names, amounts and risks.
+--------------------
+
+##### Step 5 - find_due_policies: Query #####
+--------------------
+SELECT p.policy_no, c.full_name, c.language, p.plan_name, p.amount_due,
+       TO_CHAR(p.due_date, 'YYYY-MM-DD') AS due_date,
+       p.due_date - CURRENT_DATE AS days_left,
+       STRING_AGG(r.risk_name || ' LKR ' || r.premium, ', ' ORDER BY r.risk_id) AS risks
+FROM policies p
+JOIN customers c ON c.director_no = p.director_no AND c.customer_id = p.customer_id
+JOIN risks r ON r.director_no = p.director_no AND r.policy_no = p.policy_no
+WHERE p.director_no = 1   -- change 1 to your director number
+  AND p.payment_status = 'DUE'
+  AND p.due_date <= CURRENT_DATE + 60
+GROUP BY p.policy_no, c.full_name, c.language, p.plan_name, p.amount_due, p.due_date
+ORDER BY p.due_date
+--------------------
+
+##### Step 6 - Message Agent: Prompt (User Message), set to Expression #####
+--------------------
+Manager's request: {{ $('When chat message received').item.json.chatInput }}
+
+Data from the Renewal Agent:
+{{ $json.output }}
+--------------------
+
+##### Step 6 - Message Agent: System Message #####
+--------------------
+You are the Message Agent for a life insurance company.
+You get a manager's request and the data found by the Renewal Agent.
+
+If the manager wants to contact customers, write one message for each customer in the data:
+- Use the customer's language: Sinhala, Tamil or English. Its in msg from renewal agent. as language
+- Write under 50 words, warm and polite.
+- Include the policy number, the amount and the due date.
+- Put the customer's name and policy number above each message.
+
+If the manager only asks a question, return the Renewal Agent's answer unchanged.
+Use only the data you are given. Never invent a name, an amount or a date.
+Never say that a message was sent. You only write drafts.
+--------------------
+
+##### Part A - Read-only login (only if you made the practice database) #####
+--------------------
+CREATE ROLE director LOGIN PASSWORD 'choose-a-strong-password';
+GRANT USAGE ON SCHEMA public TO director;
+GRANT SELECT ON customers, policies, risks TO director;
+--------------------
+
+##### Practice database (only for an empty database) #####
+--------------------
+CREATE TABLE customers (
+  director_no INTEGER NOT NULL,
+  customer_id INTEGER NOT NULL,
+  full_name   VARCHAR(100) NOT NULL,
+  language    VARCHAR(10) NOT NULL
+    CHECK (language IN ('Sinhala','Tamil','English')),
+  PRIMARY KEY (director_no, customer_id)
+);
+CREATE TABLE policies (
+  director_no    INTEGER NOT NULL,
+  policy_no      VARCHAR(20) NOT NULL,
+  customer_id    INTEGER NOT NULL,
+  plan_name      VARCHAR(60) NOT NULL,
+  amount_due     INTEGER NOT NULL,
+  due_date       DATE NOT NULL,
+  payment_status VARCHAR(10) NOT NULL,
+  PRIMARY KEY (director_no, policy_no),
+  FOREIGN KEY (director_no, customer_id)
+    REFERENCES customers (director_no, customer_id)
+);
+CREATE TABLE risks (
+  risk_id     INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  director_no INTEGER NOT NULL,
+  policy_no   VARCHAR(20) NOT NULL,
+  risk_name   VARCHAR(60) NOT NULL,
+  premium     INTEGER NOT NULL,
+  FOREIGN KEY (director_no, policy_no)
+    REFERENCES policies (director_no, policy_no)
+);
+
+INSERT INTO customers VALUES
+  (1, 1, 'Nimal Perera',     'Sinhala'),
+  (1, 2, 'Kamala Fernando',  'English'),
+  (1, 3, 'Suresh Rajendran', 'Tamil'),
+  (1, 4, 'Ayesha Silva',     'English');
+
+INSERT INTO policies VALUES
+  (1, 'DEMO-01', 1, 'Family Protect', 18500, CURRENT_DATE - 6,  'DUE'),
+  (1, 'DEMO-02', 2, 'Health Plus',    24000, CURRENT_DATE - 2,  'DUE'),
+  (1, 'DEMO-03', 3, 'Child Future',   15000, CURRENT_DATE + 12, 'DUE'),
+  (1, 'DEMO-04', 4, 'Family Protect', 32000, CURRENT_DATE + 45, 'DUE'),
+  (1, 'DEMO-05', 4, 'Health Plus',    21000, CURRENT_DATE + 90, 'DUE'),
+  (1, 'DEMO-06', 2, 'Child Future',   12000, CURRENT_DATE + 5,  'PAID');
+
+INSERT INTO risks (director_no, policy_no, risk_name, premium) VALUES
+  (1, 'DEMO-01', 'Life cover',       12500),
+  (1, 'DEMO-01', 'Accident cover',    6000),
+  (1, 'DEMO-02', 'Hospital cover',   24000),
+  (1, 'DEMO-03', 'Life cover',       10000),
+  (1, 'DEMO-03', 'Education cover',   5000),
+  (1, 'DEMO-04', 'Life cover',       22000),
+  (1, 'DEMO-04', 'Critical illness', 10000),
+  (1, 'DEMO-05', 'Hospital cover',   21000),
+  (1, 'DEMO-06', 'Life cover',       12000);
+--------------------
